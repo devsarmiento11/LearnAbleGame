@@ -50,12 +50,28 @@ public sealed class StudentModulePreview : MonoBehaviour
 
     public async void Open(StudentModuleStore store, StudentModuleFolder folder, TeacherPdfModule module)
     {
-        if (IsOpen || saving) return;
+        if (IsOpen || saving || request != null) return;
         int version = ++generation;
         request = new CancellationTokenSource();
         CancellationToken token = request.Token;
         try
         {
+            module = await store.ResolveModule(folder, module.Id, token);
+            if (version != generation || token.IsCancellationRequested) return;
+            if (!string.IsNullOrEmpty(module.LinkUrl))
+            {
+                string url = ModuleFile.ValidateLink(module.LinkUrl);
+#if UNITY_ANDROID && !UNITY_EDITOR
+                using (var unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unity.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var viewer = new AndroidJavaClass("com.learnable.modules.ModuleLinkViewer"))
+                    viewer.CallStatic("open", activity, url);
+#else
+                Application.OpenURL(url);
+#endif
+                Close();
+                return;
+            }
             string mime = ModuleFile.ContentType(module.StoragePath);
             panel = panels[mime == "application/pdf" ? "PdfPopUpScreen" : mime.StartsWith("video/") ? "VideoPopUpScreen" : "ImagePopUpScreen"];
             ShowPanel();
@@ -97,6 +113,7 @@ public sealed class StudentModulePreview : MonoBehaviour
         {
             if (this != null && version == generation)
             {
+                if (panel == null) { panel = panels["PdfPopUpScreen"]; ShowPanel(); }
                 SetMessage("Unable to preview this module. " + error.GetBaseException().Message);
                 Debug.LogWarning("Student module preview: " + error.GetBaseException().Message);
             }

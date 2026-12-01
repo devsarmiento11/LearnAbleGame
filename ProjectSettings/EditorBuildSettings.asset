@@ -333,13 +333,13 @@ EditorBuildSettings:
     path: Assets/Settings/Scenes/OtherModulesScene.unity
     guid: a2d8d5dffc0583549bd689c646b74157
   - enabled: 1
-    path: Assets/Settings/Scenes/UploadModuleScene.unity
+    path: Assets/Settings/Scenes/OnGoingScenes/UploadModuleScene.unity
     guid: af2fb1b0b93241646a94b83c48a50789
   - enabled: 1
-    path: Assets/Settings/Scenes/FolderScene.unity
+    path: Assets/Settings/Scenes/OnGoingScenes/FolderScene.unity
     guid: 2d82036f0d335b3478499b0078f9558f
   - enabled: 1
-    path: Assets/Settings/Scenes/ArchiveScene.unity
+    path: Assets/Settings/Scenes/OnGoingScenes/ArchiveScene.unity
     guid: 84985716bda6fe5448defad52b8a664d
   - enabled: 1
     path: Assets/Settings/Scenes/EnrollStudent/StudentListScene.unity
@@ -629,6 +629,21 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Settings/Scenes/2ndQuarterScienceGame/ScienceGame6.unity
     guid: e88209cdb28472c45b9c2502930eb8e9
+  - enabled: 1
+    path: Assets/Settings/Scenes/2ndQuarterScienceGame/ScienceGame6Level1.unity
+    guid: d26a9fdb257cf03469a7ecf92ab713bb
+  - enabled: 1
+    path: Assets/Settings/Scenes/2ndQuarterScienceGame/ScienceGame6Level2.unity
+    guid: 6f6af6a803844214c9cd3c57212a3492
+  - enabled: 1
+    path: Assets/Settings/Scenes/2ndQuarterScienceGame/ScienceGame6Level3.unity
+    guid: 75f215ecbc6c00348b0ad4fa2c0648f9
+  - enabled: 1
+    path: Assets/Settings/Scenes/2ndQuarterScienceGame/ScienceGame6Level4.unity
+    guid: 1ccebfb22f1f7b448a2b3e7636d5fc3b
+  - enabled: 1
+    path: Assets/Settings/Scenes/2ndQuarterScienceGame/ScienceGame6Level5.unity
+    guid: cbb03346b2209c94ead3d76be27ef4be
   - enabled: 1
     path: Assets/Settings/Scenes/2ndQuarterScienceGame/ScienceGame5.unity
     guid: a6e2e287aa50e0443a5a12c00253db4e

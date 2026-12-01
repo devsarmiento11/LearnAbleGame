@@ -24,7 +24,8 @@ public sealed class StudentModuleScene : MonoBehaviour
     TMP_Text status;
     Vector2[] slots;
     float pageHeight;
-    TMP_Dropdown sorting;
+    TMP_Dropdown sorting, subjectSorting;
+    int selectedQuarter, subjectMode;
     static int sortMode;
     List<StudentModuleFolder> loadedFolders;
     List<TeacherPdfModule> loadedModules;
@@ -114,6 +115,37 @@ public sealed class StudentModuleScene : MonoBehaviour
             sorting.SetValueWithoutNotify(sortMode);
             sorting.onValueChanged.AddListener(ChangeSorting);
         }
+        if (!folderScene)
+        {
+            selectedQuarter = StudentModuleStore.SelectedQuarter;
+            var saved = SceneReturnHistory.Restore(this, (quarter: selectedQuarter, subject: 0, sort: sortMode, position: 1f));
+            subjectMode = saved.quarter == selectedQuarter ? saved.subject : 0;
+            if (saved.quarter == selectedQuarter) sortMode = saved.sort;
+            if (sorting != null) sorting.SetValueWithoutNotify(sortMode);
+            subjectSorting = GetComponentsInChildren<TMP_Dropdown>(true)
+                .FirstOrDefault(d => d.name.Trim() == "SubjectSorting");
+            if (subjectSorting != null)
+            {
+                subjectSorting.SetValueWithoutNotify(subjectMode);
+                subjectSorting.RefreshShownValue();
+                subjectSorting.onValueChanged.AddListener(value =>
+                {
+                    subjectMode = value;
+                    if (loadedFolders != null) RenderFolders(loadedFolders);
+                });
+            }
+            var indicator = GetComponentsInChildren<Transform>(true)
+                .FirstOrDefault(t => t.name == "QuarterIndicator");
+            if (indicator != null)
+            {
+                string[] names = { "1stQuarter", "2ndQuarter", "3rdQuarter" };
+                for (int i = 0; i < names.Length; i++)
+                {
+                    var icon = indicator.Find(names[i]);
+                    if (icon != null) icon.gameObject.SetActive(selectedQuarter == i + 1);
+                }
+            }
+        }
         ready = true;
     }
 
@@ -200,20 +232,16 @@ public sealed class StudentModuleScene : MonoBehaviour
         rect.anchoredPosition = slots[index % slots.Length] - new Vector2(0, index / slots.Length * pageHeight);
         var label = row.GetComponentInChildren<TMP_Text>(true);
         label.richText = false; label.text = caption;
-        label.enableAutoSizing = true; label.fontSizeMin = 12;
+        label.enableAutoSizing = false;
+        label.alignment = TextAlignmentOptions.Center;
+        label.textWrappingMode = TextWrappingModes.NoWrap;
         label.overflowMode = TextOverflowModes.Ellipsis;
-        // Module labels were wider than the space between icons. Constrain text
-        // to its existing column to keep long teacher titles from overlapping.
-        if (folderScene) label.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 220);
-        else
+        label.rectTransform.anchoredPosition = new Vector2(0, label.rectTransform.anchoredPosition.y);
+        // Keep long module titles inside their own column.
+        if (folderScene)
         {
-            // Match the authored folder captions: auto-sizing otherwise enlarges
-            // short names towards the template's 72-point maximum independently.
-            label.enableAutoSizing = false;
-            label.fontSize = template.GetComponentInChildren<TMP_Text>(true).fontSize;
-            label.alignment = TextAlignmentOptions.Center;
-            label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.rectTransform.anchoredPosition = new Vector2(0, label.rectTransform.anchoredPosition.y);
+            label.fontSize = 32f;
+            label.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 220);
         }
         var button = row.GetComponent<Button>() ?? row.AddComponent<Button>();
         button.onClick = new Button.ButtonClickedEvent();
@@ -226,6 +254,10 @@ public sealed class StudentModuleScene : MonoBehaviour
     void RenderFolders(List<StudentModuleFolder> folders)
     {
         loadedFolders = folders;
+        string subject = subjectSorting != null && subjectMode >= 0 && subjectMode < subjectSorting.options.Count
+            ? subjectSorting.options[subjectMode].text.Trim() : string.Empty;
+        folders = folders.Where(f => f.Quarter == selectedQuarter &&
+            (string.IsNullOrEmpty(subject) || string.Equals(f.Subject?.Trim(), subject, StringComparison.OrdinalIgnoreCase))).ToList();
         var ordered = sortMode == 1
             ? folders.OrderByDescending(f => f.Name, StringComparer.OrdinalIgnoreCase)
             : sortMode == 2
@@ -239,7 +271,7 @@ public sealed class StudentModuleScene : MonoBehaviour
             AddRow(i, "Folder_" + item.Owner + "_" + item.Id, item.Name).onClick.AddListener(() =>
             {
                 if (busy) return;
-                SceneReturnHistory.Save(this, (sortMode, scroll.verticalNormalizedPosition));
+                SceneReturnHistory.Save(this, (selectedQuarter, subjectMode, sortMode, scroll.verticalNormalizedPosition));
                 StudentModuleStore.SelectedFolder = item; StudentModuleStore.SelectedBy = store.UserId;
                 SceneManager.LoadScene("OtherModuleFolderScene");
             });
@@ -247,10 +279,11 @@ public sealed class StudentModuleScene : MonoBehaviour
         if (!restoredFolderScroll && folders.Count > 0)
         {
             Canvas.ForceUpdateCanvases();
-            scroll.verticalNormalizedPosition = SceneReturnHistory.Restore(this, (sort: sortMode, position: 1f)).position;
+            var saved = SceneReturnHistory.Restore(this, (quarter: selectedQuarter, subject: subjectMode, sort: sortMode, position: 1f));
+            scroll.verticalNormalizedPosition = saved.quarter == selectedQuarter ? saved.position : 1f;
             restoredFolderScroll = true;
         }
-        if (folders.Count == 0) Message("No folders have been uploaded yet.\nTap to refresh.");
+        if (folders.Count == 0) Message("No folders for this quarter and subject yet.\nTap to refresh.");
     }
 
     bool restoredFolderScroll;
@@ -271,9 +304,10 @@ public sealed class StudentModuleScene : MonoBehaviour
         for (int i = 0; i < items.Count; i++)
         {
             var item = items[i];
-            var button = AddRow(i, "Module_" + item.Id, item.Title);
-            var label = button.GetComponentInChildren<TMP_Text>(true);
-            button.onClick.AddListener(() => { if (!busy) preview.Open(store, folder, item); });
+            AddRow(i, "Module_" + item.Id, item.Title).onClick.AddListener(() =>
+            {
+                if (!busy) preview.Open(store, folder, item);
+            });
         }
         if (items.Count == 0) Message("No Grade " + store.Grade + " modules in this folder yet.\nTap to refresh.");
     }

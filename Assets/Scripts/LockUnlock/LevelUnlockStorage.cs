@@ -3,6 +3,7 @@ using UnityEngine;
 public static class LevelUnlockStorage
 {
     private const string Prefix = "LearnAble_Unlocked_";
+    private const string ConnectingVerticalDots = "English_ConnectingVerticalDots";
 
     // ==========================================
     // CREATE UNIQUE KEY
@@ -12,10 +13,24 @@ public static class LevelUnlockStorage
         string activityId,
         int levelNumber)
     {
-        return Prefix +
-               activityId +
-               "_Level" +
-               levelNumber;
+        string suffix = "_Level" + levelNumber;
+        string key = Prefix + activityId + suffix;
+
+        if (activityId == ConnectingVerticalDots)
+        {
+            // Older teacher scenes saved approvals with a leading space in the activity ID.
+            string legacyKey = Prefix + " " + ConnectingVerticalDots + suffix;
+            if (PlayerPrefs.HasKey(legacyKey))
+            {
+                if (!PlayerPrefs.HasKey(key) && PlayerPrefs.GetInt(legacyKey) == 1)
+                    PlayerPrefs.SetInt(key, 1);
+
+                PlayerPrefs.DeleteKey(legacyKey);
+                PlayerPrefs.Save();
+            }
+        }
+
+        return key;
     }
 
     // ==========================================

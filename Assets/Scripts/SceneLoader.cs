@@ -56,6 +56,16 @@ public class SceneLoader : MonoBehaviour
         if (isChangingScene || string.IsNullOrWhiteSpace(sceneName))
             return;
 
+        if (gameObject.scene.name == "ModuleActivitiesScene")
+        {
+            if (sceneName == "OtherModulesScene") StudentModuleStore.SelectQuarter(1);
+            else if (sceneName == "OtherModulesQuarter2" || sceneName == "OtherModulesQuarter3")
+            {
+                StudentModuleStore.SelectQuarter(sceneName == "OtherModulesQuarter2" ? 2 : 3);
+                sceneName = "OtherModulesScene";
+            }
+        }
+
         sceneName = PassedLevelNavigation.ContinueDestination(sceneName);
 
         // If this button is loading SettingsScene,

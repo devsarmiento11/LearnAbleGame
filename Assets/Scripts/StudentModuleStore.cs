@@ -14,6 +14,8 @@ public sealed class StudentModuleFolder
 {
     public string Owner, Id, Name;
     public DateTime CreatedAt;
+    public int Quarter;
+    public string Subject;
 }
 
 // Reads the same library as UploadModuleScene; no copied catalogue can go stale.
@@ -21,13 +23,21 @@ public sealed class StudentModuleStore
 {
     public static StudentModuleFolder SelectedFolder;
     public static string SelectedBy;
+    public static int SelectedQuarter { get; private set; } = 1;
+
+    public static void SelectQuarter(int quarter)
+    {
+        SelectedQuarter = quarter >= 1 && quarter <= 3 ? quarter : 1;
+        SelectedFolder = null;
+        SelectedBy = null;
+    }
     readonly string uid, profileId;
     public string UserId => uid;
     public int Grade { get; private set; }
     FirebaseFirestore Database => FirebaseFirestore.DefaultInstance;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetSelection() { SelectedFolder = null; SelectedBy = null; }
+    static void ResetSelection() { SelectQuarter(1); }
 
     StudentModuleStore(string user, string profile) { uid = user; profileId = profile; }
 
@@ -86,6 +96,8 @@ public sealed class StudentModuleStore
             folders.AddRange(result.Documents.Select(d => new StudentModuleFolder
             {
                 Owner = owner, Id = d.Id, Name = d.GetValue<string>("Name"),
+                Quarter = d.TryGetValue<int>("Quarter", out var quarter) ? quarter : 0,
+                Subject = d.TryGetValue<string>("Subject", out var subject) ? subject : string.Empty,
                 CreatedAt = d.TryGetValue<Timestamp>("CreatedAt", out var created) ? created.ToDateTime() : DateTime.MinValue
             }));
         }
@@ -113,9 +125,27 @@ public sealed class StudentModuleStore
         var snapshot = await Read(library.Collection("modules").WhereEqualTo("Grade", Grade)
             .WhereEqualTo("Archived", false).GetSnapshotAsync(Source.Server), cancellation);
         CheckSession();
-        return snapshot.Documents.Select(d => d.ConvertTo<TeacherPdfModule>())
+        return snapshot.Documents.Select(d =>
+        {
+            var module = d.ConvertTo<TeacherPdfModule>();
+            if (d.TryGetValue<object>("CreatedAt", out var value) && value is Timestamp created)
+                module.CreatedAt = created;
+            return module;
+        })
             .Where(m => m.FolderId == folder.Id && m.Grade == Grade && !m.Archived)
             .OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Id).ToList();
+    }
+
+    public async Task<TeacherPdfModule> ResolveModule(StudentModuleFolder folder, string moduleId, CancellationToken cancellation)
+    {
+        await VerifyProfile(cancellation);
+        var snapshot = await Read(Library(folder).Collection("modules").Document(moduleId).GetSnapshotAsync(Source.Server), cancellation);
+        CheckSession();
+        if (!snapshot.Exists) throw new InvalidOperationException("This module is no longer available.");
+        var module = snapshot.ConvertTo<TeacherPdfModule>();
+        if (module.Archived || module.Grade != Grade || module.FolderId != folder.Id)
+            throw new InvalidOperationException("This module is no longer available for your grade.");
+        return module;
     }
 
     public async Task<(string Path, string FileName)> Download(StudentModuleFolder folder, string moduleId, CancellationToken cancellation, Action<float> progress)

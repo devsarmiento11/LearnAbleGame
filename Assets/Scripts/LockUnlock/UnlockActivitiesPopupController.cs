@@ -9,6 +9,7 @@ public sealed class UnlockActivitiesPopupController : MonoBehaviour
     [SerializeField] private GameObject englishPopup;
     [SerializeField] private GameObject sciencePopup;
     [SerializeField] private GameObject mathPopup;
+    [SerializeField] private GameObject modulePopup;
     [SerializeField] private GameObject confirmationPopup;
 
     private readonly List<Selectable> blockedControls = new List<Selectable>();
@@ -23,11 +24,13 @@ public sealed class UnlockActivitiesPopupController : MonoBehaviour
         if (subject == 1) OpenEnglishPopup();
         if (subject == 2) OpenSciencePopup();
         if (subject == 3) OpenMathPopup();
+        if (subject == 4) OpenModulePopup();
     }
 
     public void OpenEnglishPopup() { OpenPopup(englishPopup); }
     public void OpenSciencePopup() { OpenPopup(sciencePopup); }
     public void OpenMathPopup() { OpenPopup(mathPopup); }
+    public void OpenModulePopup() { OpenPopup(modulePopup); }
 
     private void OpenPopup(GameObject popup)
     {
@@ -37,7 +40,7 @@ public sealed class UnlockActivitiesPopupController : MonoBehaviour
             ? EventSystem.current.currentSelectedGameObject : null;
         popup.transform.SetAsLastSibling();
         popup.SetActive(true);
-        openSubject = popup == englishPopup ? 1 : popup == sciencePopup ? 2 : 3;
+        openSubject = popup == englishPopup ? 1 : popup == sciencePopup ? 2 : popup == mathPopup ? 3 : 4;
         SceneReturnHistory.Save(this, openSubject);
 
         Canvas canvas = popup.GetComponentInParent<Canvas>();
@@ -73,6 +76,7 @@ public sealed class UnlockActivitiesPopupController : MonoBehaviour
         if (englishPopup != null) englishPopup.SetActive(false);
         if (sciencePopup != null) sciencePopup.SetActive(false);
         if (mathPopup != null) mathPopup.SetActive(false);
+        if (modulePopup != null) modulePopup.SetActive(false);
         foreach (Selectable control in blockedControls)
             if (control != null) control.interactable = true;
         blockedControls.Clear();

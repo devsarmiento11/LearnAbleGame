@@ -44,7 +44,11 @@ public sealed class QuarterAccessMenu : MonoBehaviour
 
         if (quarter.IsUnlocked)
         {
-            sceneLoader.LoadScene(quarter.destination);
+            if (quarter.subject == "OtherModules")
+            {
+                if (confirmationPopup == null) sceneLoader.LoadScene(quarter.destination);
+            }
+            else sceneLoader.LoadScene(quarter.destination);
             return;
         }
 
@@ -106,7 +110,16 @@ public sealed class QuarterAccessMenu : MonoBehaviour
         {
             bool unlocked = quarter.IsUnlocked;
             if (quarter.lockOverlay != null)
+            {
                 quarter.lockOverlay.SetActive(!unlocked);
+                // Keep the original colored quarter artwork and dim it behind the padlock.
+                if (quarter.image != null)
+                {
+                    if (quarter.unlockedSprite != null)
+                        quarter.image.sprite = quarter.unlockedSprite;
+                    quarter.image.color = unlocked ? Color.white : new Color(0.4f, 0.4f, 0.4f, 1f);
+                }
+            }
             else if (quarter.image != null)
                 quarter.image.sprite = unlocked ? quarter.unlockedSprite : quarter.lockedSprite;
         }

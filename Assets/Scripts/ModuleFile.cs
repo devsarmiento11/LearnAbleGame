@@ -8,6 +8,16 @@ public static class ModuleFile
     public const long MaxBytes = 25L * 1024 * 1024;
     public const string Extensions = "pdf,mp4,m4v,mov,webm,png,jpg,jpeg,gif,webp";
 
+    public static string ValidateLink(string value)
+    {
+        value = (value ?? "").Trim();
+        if (value.Length > 2048 || !Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) ||
+            string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo))
+            throw new InvalidOperationException("Enter a valid http:// or https:// module link.");
+        return uri.AbsoluteUri;
+    }
+
     public static string Extension(string path)
     {
         string extension = Path.GetExtension(path ?? "").ToLowerInvariant();

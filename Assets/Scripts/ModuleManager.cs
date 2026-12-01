@@ -11,6 +11,7 @@ public class ModuleManager : MonoBehaviour
     public GameObject englishPopup;
     public GameObject sciencePopup;
     public GameObject mathPopup;
+    public GameObject otherModulesPopup;
 
     private readonly List<Button> blockedButtons = new List<Button>();
 
@@ -25,6 +26,7 @@ public class ModuleManager : MonoBehaviour
     public void OpenEnglishPopup() { OpenPopup(englishPopup); }
     public void OpenSciencePopup() { OpenPopup(sciencePopup); }
     public void OpenMathPopup() { OpenPopup(mathPopup); }
+    public void OpenOtherModulesPopup() { OpenPopup(otherModulesPopup); }
 
     private void OpenPopup(GameObject popup)
     {
@@ -63,6 +65,7 @@ public class ModuleManager : MonoBehaviour
         if (englishPopup != null) englishPopup.SetActive(false);
         if (sciencePopup != null) sciencePopup.SetActive(false);
         if (mathPopup != null) mathPopup.SetActive(false);
+        if (otherModulesPopup != null) otherModulesPopup.SetActive(false);
 
         foreach (Button button in blockedButtons)
         {
@@ -85,10 +88,11 @@ public class ModuleManager : MonoBehaviour
         if (location.subject == 1) OpenEnglishPopup();
         if (location.subject == 2) OpenSciencePopup();
         if (location.subject == 3) OpenMathPopup();
+        if (location.subject == 4) OpenOtherModulesPopup();
     }
 
     private (int panel, int subject) GetLocation() =>
-        (currentPanel, openPopup == null ? 0 : openPopup == englishPopup ? 1 : openPopup == sciencePopup ? 2 : 3);
+        (currentPanel, openPopup == null ? 0 : openPopup == englishPopup ? 1 : openPopup == sciencePopup ? 2 : openPopup == mathPopup ? 3 : 4);
 
     private void SaveLocation() => SceneReturnHistory.Save(this, GetLocation());
 

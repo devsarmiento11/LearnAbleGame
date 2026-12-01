@@ -5,6 +5,7 @@ using Firebase.Extensions;
 using Firebase.Firestore;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 public class StudentProfileTabManager : MonoBehaviour
 {
@@ -37,6 +38,8 @@ public class StudentProfileTabManager : MonoBehaviour
     {
         var location = SceneReturnHistory.Restore(this, (tab: 0, profileFilter: 0, activityFilter: 0));
         PrepareRows();
+        StyleGradeValues();
+        StyleRecentActivityText(recentActivityPanel.transform, "ActivityHeader", "LevelHeader", true);
         subjectDropdown = PrepareSubjectDropdown(profilePanel, subjectDropdown, 105);
         subjectDropdown.onValueChanged.AddListener(OnSubjectChanged);
         recentSubjectDropdown = PrepareSubjectDropdown(recentActivityPanel, recentSubjectDropdown, 136);
@@ -46,6 +49,7 @@ public class StudentProfileTabManager : MonoBehaviour
         if (location.tab == 1) ShowRecentActivity();
         else if (location.tab == 2) ShowGrades();
         else ShowProfile();
+        PrepareProfileTable();
         LoadStudentData();
     }
 
@@ -287,8 +291,20 @@ public class StudentProfileTabManager : MonoBehaviour
 
         GameObject row = Instantiate(activityRowPrefab, recentContent);
         row.name = "StudentActivityRow_Generated";
+        StyleRecentActivityText(row.transform, "ActivityText", "LevelText", false);
         row.SetActive(true);
         return row;
+    }
+
+    private static void StyleRecentActivityText(Transform parent, string activityName, string levelName, bool isHeader)
+    {
+        var activity = Find(parent, activityName)?.GetComponent<TMP_Text>();
+        if (activity != null)
+            ApplyTableTextStyle(activity, isHeader);
+
+        var level = Find(parent, levelName)?.GetComponent<TMP_Text>();
+        if (level != null)
+            ApplyTableTextStyle(level, isHeader);
     }
 
     private GameObject CreateRow(Transform parent)
@@ -297,18 +313,203 @@ public class StudentProfileTabManager : MonoBehaviour
         GameObject row = Instantiate(rowTemplate, parent);
         row.name = "StudentActivityRow_Generated";
         row.SetActive(true);
+        StyleProfileRow(row);
         return row;
     }
 
+    // One set of column boundaries for headers, rows and divider lines.
+    private static readonly float[] ProfileColumns = { 0f, .13f, .35f, .43f, .57f, .71f, .86f, 1f };
+    private static readonly string[] ProfileFields =
+        { "Subject", "Activity", "Level", "LowestScore", "HighestScore", "TimeUsed", "Attempts" };
+    private static readonly string[] ProfileHeaderLabels =
+        { "Subject", "Activity", "Level", "Lowest Score", "Highest Score", "Time Used", "Attempts" };
+    private static readonly Color ProfileDivider = new Color(.48f, .27f, .10f, .40f);
+
+    private void PrepareProfileTable()
+    {
+        if (profileContent == null || rowTemplate == null) return;
+        var scroll = profileContent.GetComponentInParent<ScrollRect>(true);
+        if (scroll == null || scroll.viewport == null) return;
+        RectTransform viewport = scroll.viewport;
+        RectTransform panel = (RectTransform)profilePanel.transform;
+
+        // Use the viewport's horizontal bounds for both the fixed header and scrolling cells.
+        Canvas.ForceUpdateCanvases();
+        Vector3[] corners = new Vector3[4];
+        viewport.GetWorldCorners(corners);
+        float left = panel.InverseTransformPoint(corners[0]).x;
+        float right = panel.InverseTransformPoint(corners[3]).x;
+        float bottom = panel.InverseTransformPoint(corners[0]).y;
+        float bodyTop = panel.InverseTransformPoint(corners[1]).y;
+        float headerTop = bodyTop + 45f;
+        float width = right - left;
+        if (width <= 0f) return;
+
+        for (int i = 0; i < ProfileFields.Length; i++)
+        {
+            TMP_Text header = Find(panel, ProfileFields[i] + "Header")?.GetComponent<TMP_Text>();
+            // Support the new scene header, including scenes saved before it was added.
+            if (header == null && ProfileFields[i] == "Subject")
+            {
+                TMP_Text source = Find(panel, "ActivityHeader")?.GetComponent<TMP_Text>();
+                if (source != null)
+                {
+                    header = Instantiate(source, panel);
+                    header.gameObject.name = "SubjectHeader";
+                }
+            }
+            if (header == null) continue;
+            RectTransform rect = header.rectTransform;
+            rect.anchorMin = rect.anchorMax = new Vector2(.5f, .5f);
+            rect.pivot = new Vector2(.5f, .5f);
+            float cellLeft = Mathf.Lerp(left, right, ProfileColumns[i]);
+            float cellRight = Mathf.Lerp(left, right, ProfileColumns[i + 1]);
+            rect.localPosition = new Vector3((cellLeft + cellRight) * .5f,
+                (headerTop + bodyTop) * .5f, 0f);
+            rect.sizeDelta = new Vector2(cellRight - cellLeft - 8f, 42f);
+            header.text = ProfileHeaderLabels[i];
+            FitProfileCell(header, true);
+        }
+
+        for (int i = 1; i < ProfileColumns.Length - 1; i++)
+        {
+            float x = Mathf.Lerp(left, right, ProfileColumns[i]);
+            AddProfileLine(panel, "ProfileColumnDivider" + i,
+                new Vector2(x, (headerTop + bottom) * .5f),
+                new Vector2(1.5f, headerTop - bottom));
+        }
+        AddProfileLine(panel, "ProfileHeaderDivider", new Vector2((left + right) * .5f, bodyTop),
+            new Vector2(width, 1.8f));
+    }
+
+    private static void StyleProfileRow(GameObject row)
+    {
+        var parent = (RectTransform)row.transform;
+        for (int i = 0; i < ProfileFields.Length; i++)
+        {
+            TMP_Text cell = Find(parent, ProfileFields[i] + "Text")?.GetComponent<TMP_Text>();
+            // ParentsViewingScene may still use the original six-column row template.
+            if (cell == null && ProfileFields[i] == "Subject")
+            {
+                TMP_Text source = Find(parent, "ActivityText")?.GetComponent<TMP_Text>();
+                if (source != null)
+                {
+                    cell = Instantiate(source, parent);
+                    cell.gameObject.name = "SubjectText";
+                }
+            }
+            if (cell == null) continue;
+            RectTransform rect = cell.rectTransform;
+            rect.anchorMin = new Vector2(ProfileColumns[i], 0f);
+            rect.anchorMax = new Vector2(ProfileColumns[i + 1], 1f);
+            rect.offsetMin = new Vector2(4f, 3f);
+            rect.offsetMax = new Vector2(-4f, -3f);
+            FitProfileCell(cell, false);
+        }
+        var separator = AddProfileLine(parent, "ProfileRowDivider", Vector2.zero, Vector2.zero);
+        separator.anchorMin = new Vector2(0f, 0f);
+        separator.anchorMax = new Vector2(1f, 0f);
+        separator.anchoredPosition = new Vector2(0f, 0f);
+        separator.sizeDelta = new Vector2(0f, 1f);
+    }
+
+    private static TMP_FontAsset profileTableFont;
+
+    private static void FitProfileCell(TMP_Text text, bool isHeader)
+    {
+        ApplyTableTextStyle(text, isHeader);
+        text.alignment = TextAlignmentOptions.Center;
+        text.enableAutoSizing = true;
+        text.fontSizeMax = isHeader ? 19f : 21f;
+        text.fontSizeMin = 10f;
+        text.overflowMode = TextOverflowModes.Ellipsis;
+        text.margin = Vector4.zero;
+        text.SetAllDirty();
+    }
+
+    private void StyleGradeValues()
+    {
+        var generalAverage = gradesPanel.transform.Find("GeneralAverageText")?.GetComponent<TMP_Text>();
+        if (generalAverage != null)
+            ApplyTableTextStyle(generalAverage, false);
+
+        var values = gradesPanel.transform.Find("GradeValues");
+        if (values == null) return;
+
+        foreach (var text in values.GetComponentsInChildren<TMP_Text>(true))
+        {
+            if (!text.name.EndsWith("RemarksText", StringComparison.Ordinal))
+                ApplyTableTextStyle(text, false);
+        }
+    }
+
+    internal static void ApplyTableTextStyle(TMP_Text text, bool isHeader)
+    {
+        // Use the clean, unoutlined font material, not the original decorative preset.
+        if (profileTableFont == null)
+            profileTableFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/Roboto-Bold SDF");
+        if (profileTableFont == null)
+            profileTableFont = TMP_Settings.defaultFontAsset;
+        if (profileTableFont != null)
+        {
+            text.font = profileTableFont;
+            text.fontSharedMaterial = profileTableFont.material;
+        }
+
+        text.enableVertexGradient = false;
+        text.color = isHeader ? new Color32(93, 43, 17, 255) : new Color32(101, 55, 27, 255);
+        text.fontStyle = FontStyles.Normal;
+    }
+
+    private static RectTransform AddProfileLine(RectTransform parent, string name, Vector2 position, Vector2 size)
+    {
+        var line = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        var rect = (RectTransform)line.transform;
+        rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = new Vector2(.5f, .5f);
+        rect.localPosition = position;
+        rect.sizeDelta = size;
+        var image = line.GetComponent<Image>();
+        image.color = ProfileDivider;
+        image.raycastTarget = false;
+        return rect;
+    }
     private static void FillRow(GameObject row, string activityName, string attempts,
         string time, int highest, int lowest)
     {
-        SetText(row, "ActivityText", FormatActivityName(activityName));
+        string subject = GetProfileSubject(activityName);
+        SetText(row, "SubjectText", subject);
+        SetText(row, "ActivityText", GetProfileActivityTitle(activityName, subject));
         SetText(row, "LevelText", GetLevel(activityName));
         SetText(row, "AttemptsText", attempts);
         SetText(row, "TimeUsedText", time);
         SetText(row, "HighestScoreText", highest.ToString());
         SetText(row, "LowestScoreText", lowest.ToString());
+    }
+
+    private static string GetProfileSubject(string activityName)
+    {
+        foreach (string subject in ScoreSubjectFilter.Subjects)
+            if (subject != "All Subjects" && ScoreSubjectFilter.Matches(activityName, subject))
+                return subject;
+        return "Unknown";
+    }
+
+    private static string GetProfileActivityTitle(string activityName, string subject)
+    {
+        string title = StudentActivityLabels.EnglishTitle(activityName)
+            ?? StudentActivityLabels.ScienceTitle(activityName)
+            ?? StudentActivityLabels.MathTitle(activityName);
+        if (title != null) return title;
+
+        // Keep unmapped activities identifiable without repeating their subject or level.
+        string name = activityName ?? string.Empty;
+        if (subject != "Unknown" && name.TrimStart().StartsWith(subject, StringComparison.OrdinalIgnoreCase))
+            name = name.TrimStart().Substring(subject.Length).Trim(' ', '_', '-');
+        name = System.Text.RegularExpressions.Regex.Replace(name,
+            @"[\s_-]*Level[\s_-]*\d+\s*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        name = System.Text.RegularExpressions.Regex.Replace(name, @"(?i)\bGame[\s_-]*(\d+)", "Game $1");
+        return string.IsNullOrWhiteSpace(name) ? "Unknown Activity" : FormatActivityName(name);
     }
 
     private static void ClearRows(Transform content)

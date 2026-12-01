@@ -48,7 +48,30 @@ public class StudentGradesView : MonoBehaviour
             labels[key] = label;
             originalColors[key] = label.color;
         }
+        if (gameObject.scene.name == "ParentsViewingScene" || gameObject.scene.name == "StudentGradesScene")
+            StyleGradeValues();
+
         Render(new Dictionary<string, object>());
+    }
+
+    private void StyleGradeValues()
+    {
+        foreach (string subject in AcademicGradeReport.Subjects)
+        {
+            StyleGradeValue(subject + "Text");
+            foreach (string quarter in QuarterLabels)
+                StyleGradeValue(subject + quarter + "Text");
+            StyleGradeValue(subject + "FinalText");
+        }
+
+        StyleGradeValue("GeneralAverage");
+        StyleGradeValue("GeneralAverageText");
+    }
+
+    private void StyleGradeValue(string key)
+    {
+        if (labels.TryGetValue(key, out TMP_Text label))
+            StudentProfileTabManager.ApplyTableTextStyle(label, false);
     }
 
     private void Start()

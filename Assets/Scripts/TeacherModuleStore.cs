@@ -17,19 +17,22 @@ public sealed class TeacherModuleFolder
 {
     [FirestoreDocumentId] public string Id { get; set; }
     [FirestoreProperty] public string Name { get; set; }
+    [FirestoreProperty] public int Quarter { get; set; }
+    [FirestoreProperty] public string Subject { get; set; }
     public string Owner { get; set; }
 }
 
 [FirestoreData]
 public sealed class TeacherPdfModule
 {
-    [FirestoreProperty] public Timestamp? CreatedAt { get; set; }
+    public Timestamp? CreatedAt { get; set; }
     [FirestoreDocumentId] public string Id { get; set; }
     [FirestoreProperty] public string Title { get; set; }
     [FirestoreProperty] public string FolderId { get; set; }
     [FirestoreProperty] public int Grade { get; set; }
     [FirestoreProperty] public string FileName { get; set; }
     [FirestoreProperty] public string StoragePath { get; set; }
+    [FirestoreProperty] public string LinkUrl { get; set; }
     [FirestoreProperty] public bool Archived { get; set; }
     [FirestoreProperty] public int Revision { get; set; }
 }
@@ -130,9 +133,11 @@ public sealed class TeacherModuleStore
         return folders;
     }
 
-    public async Task<string> CreateFolder(string name)
+    public async Task<string> CreateFolder(string name, int quarter, string subject)
     {
         CheckSession(); name = ValidName(name);
+        if (quarter < 1 || quarter > 3 || (subject != "English" && subject != "Science" && subject != "Math"))
+            throw new InvalidOperationException("Select a valid quarter and subject.");
         string id;
         using (var hash = SHA256.Create())
             id = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(name.Normalize().ToUpperInvariant()))).Replace("-", "").ToLowerInvariant();
@@ -141,7 +146,7 @@ public sealed class TeacherModuleStore
         {
             var existing = await transaction.GetSnapshotAsync(reference);
             if (existing.Exists) throw new InvalidOperationException("A folder with this name already exists.");
-            transaction.Set(reference, new TeacherModuleFolder { Name = name });
+            transaction.Set(reference, new TeacherModuleFolder { Name = name, Quarter = quarter, Subject = subject });
             transaction.Update(reference, new Dictionary<string, object> { { "CreatedAt", FieldValue.ServerTimestamp } });
         });
         CheckSession(); return id;
@@ -256,8 +261,15 @@ public sealed class TeacherModuleStore
                 }
                 module.StoragePath = newPath;
                 module.FileName = Path.GetFileName(replacement);
+                module.LinkUrl = null;
             }
-            if (string.IsNullOrEmpty(module.StoragePath)) throw new InvalidOperationException("Select a PDF, video, or image first.");
+            if (!string.IsNullOrEmpty(module.LinkUrl))
+            {
+                module.LinkUrl = ModuleFile.ValidateLink(module.LinkUrl);
+                module.StoragePath = "";
+                module.FileName = "Web link";
+            }
+            else if (string.IsNullOrEmpty(module.StoragePath)) throw new InvalidOperationException("Select a PDF, video, image, or link first.");
             cancellation.ThrowIfCancellationRequested(); CheckSession();
             module.Revision = expectedRevision + 1;
             await FirebaseFirestore.DefaultInstance.RunTransactionAsync(async transaction =>
@@ -265,12 +277,28 @@ public sealed class TeacherModuleStore
                 var existing = await transaction.GetSnapshotAsync(reference);
                 if ((expectedRevision == 0 && existing.Exists) || (expectedRevision > 0 && (!existing.Exists || existing.ConvertTo<TeacherPdfModule>().Revision != expectedRevision)))
                     throw new InvalidOperationException("This module changed on another device. Reload the folder and try again.");
-                // Preserve creation time through edits, including older clients' saves.
-                module.CreatedAt = existing.Exists && existing.TryGetValue<Timestamp>("CreatedAt", out var created)
-                    ? (Timestamp?)created : null;
-                transaction.Set(reference, module);
-                if (!existing.Exists)
-                    transaction.Update(reference, new Dictionary<string, object> { { "CreatedAt", FieldValue.ServerTimestamp } });
+                // Keep the server timestamp out of the model shared by teacher and student readers.
+                var fields = new Dictionary<string, object>
+                {
+                    { nameof(module.Title), module.Title },
+                    { nameof(module.FolderId), module.FolderId },
+                    { nameof(module.Grade), module.Grade },
+                    { nameof(module.FileName), module.FileName },
+                    { nameof(module.StoragePath), module.StoragePath },
+                    { nameof(module.Archived), module.Archived },
+                    { nameof(module.Revision), module.Revision }
+                };
+                if (!string.IsNullOrEmpty(module.LinkUrl) || (existing.Exists && existing.ContainsField(nameof(module.LinkUrl))))
+                    fields[nameof(module.LinkUrl)] = module.LinkUrl ?? "";
+                if (existing.Exists)
+                {
+                    transaction.Update(reference, fields);
+                }
+                else
+                {
+                    fields.Add("CreatedAt", FieldValue.ServerTimestamp);
+                    transaction.Set(reference, fields);
+                }
             });
             module.Id = reference.Id;
         }

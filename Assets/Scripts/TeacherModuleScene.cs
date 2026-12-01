@@ -26,11 +26,12 @@ public sealed class TeacherModuleScene : MonoBehaviour
     [SerializeField] TMP_InputField title, folderName;
     TMP_InputField search, editTitle;
     [SerializeField] TMP_Dropdown folderOptions, grade;
-    TMP_Dropdown filter, editFolder, editGrade;
+    TMP_Dropdown filter, editFolder, editGrade, createQuarter, createSubject, sortQuarter, sortSubject;
     TMP_Text status, fileName;
+    TMP_InputField linkModule;
     [SerializeField] TMP_Text percent;
     [SerializeField] Slider progress;
-    GameObject createPopup, editPopup, archivePopup, deletePopup, deleteFolderPopup, template;
+    GameObject createPopup, editPopup, archivePopup, deleteFolderPopup, template;
     [SerializeField] ScrollRect scroll;
     [SerializeField] RectTransform content;
     Vector2[] folderPositions;
@@ -43,7 +44,8 @@ public sealed class TeacherModuleScene : MonoBehaviour
     float statusFontSize;
     Task uploadInitialization;
     GameObject uploadPopup;
-    TMP_Text popupStatus;
+    [SerializeField] TMP_Text popupStatus;
+    string uploadPrompt;
     TMP_Text popupPercent;
 
     T At<T>(string path) where T : Component
@@ -122,7 +124,7 @@ public sealed class TeacherModuleScene : MonoBehaviour
     {
         if (scroll != null)
             SceneReturnHistory.Save(this, (position: scroll.verticalNormalizedPosition,
-                query: search != null ? search.text : string.Empty, grade: filter != null ? filter.value : 0));
+                query: uploadScene ? sortSubject.value.ToString() : search != null ? search.text : string.Empty, grade: uploadScene ? sortQuarter.value : filter != null ? filter.value : 0));
         if (scene == "SettingsScene") PlayerPrefs.SetString("SettingsPreviousScene", SceneManager.GetActiveScene().name);
         SceneManager.LoadScene(scene);
     }
@@ -160,6 +162,7 @@ public sealed class TeacherModuleScene : MonoBehaviour
                     if (!folders.Any(f => f.Id == currentFolder && f.Owner == TeacherModuleStore.SelectedOwner))
                     { Navigate("UploadModuleScene"); return; }
                     folders = folders.Where(f => f.Owner == TeacherModuleStore.SelectedOwner).ToList();
+                    if (!archiveScene) UpdateQuarterIndicator(folders.First(f => f.Id == currentFolder));
                     await ReloadModules();
                 }
             });
@@ -226,12 +229,16 @@ public sealed class TeacherModuleScene : MonoBehaviour
         }
         lifetime.Token.ThrowIfCancellationRequested();
         if (store == null) store = await ReadWithTimeout(TeacherModuleStore.OpenAsync(lifetime.Token));
-        string id = await store.CreateFolder(name);
+        int quarter = createQuarter.value + 1;
+        string subject = createSubject.options[createSubject.value].text;
+        string id = await store.CreateFolder(name, quarter, subject);
         lifetime.Token.ThrowIfCancellationRequested();
         folders.RemoveAll(f => f.Id == id && f.Owner == store.Owner);
-        folders.Add(new TeacherModuleFolder { Id = id, Name = name, Owner = store.Owner });
+        folders.Add(new TeacherModuleFolder { Id = id, Name = name, Owner = store.Owner, Quarter = quarter, Subject = subject });
         folders = folders.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
         createPopup.SetActive(false); folderName.text = "";
+        sortQuarter.SetValueWithoutNotify(quarter - 1); sortQuarter.RefreshShownValue();
+        sortSubject.SetValueWithoutNotify(createSubject.value); sortSubject.RefreshShownValue();
         RefreshFolders(id); Message("Folder created. Open it to add modules.");
     }
 
@@ -244,6 +251,15 @@ public sealed class TeacherModuleScene : MonoBehaviour
         if (folderPopup == null) folderPopup = createPopup.GetComponent<TeacherFolderPopup>();
         if (folderPopup == null) folderPopup = createPopup.AddComponent<TeacherFolderPopup>();
         folderPopup.nameInput = folderName;
+        createQuarter = At<TMP_Dropdown>("ConfirmationPopup/QuarterDropdown");
+        createSubject = At<TMP_Dropdown>("ConfirmationPopup/SubjectDropdown");
+        sortQuarter = At<TMP_Dropdown>("Sorting/QuarterDropdownSort");
+        sortSubject = At<TMP_Dropdown>("Sorting/SubjectDropdownSort");
+        var savedFilters = SceneReturnHistory.Restore(this, (position: 1f, query: "0", grade: 0));
+        sortQuarter.SetValueWithoutNotify(savedFilters.grade); sortQuarter.RefreshShownValue();
+        sortSubject.SetValueWithoutNotify(int.TryParse(savedFilters.query, out int subjectIndex) ? subjectIndex : 0); sortSubject.RefreshShownValue();
+        sortQuarter.onValueChanged.AddListener(_ => { if (!busy) RefreshFolders(); });
+        sortSubject.onValueChanged.AddListener(_ => { if (!busy) RefreshFolders(); });
         folderPopup.confirmButton = At<Button>("ConfirmationPopup/Button (1)");
         folderPopup.cancelButton = At<Button>("ConfirmationPopup/Button");
         createFolderButton = UploadButton(createFolderButton, "CreateFolderBtn", "Button");
@@ -296,9 +312,10 @@ public sealed class TeacherModuleScene : MonoBehaviour
     {
         ClearRows();
         float requiredHeight = scroll.viewport.rect.height;
-        for (int i = 0; i < folders.Count; i++)
+        var visibleFolders = folders.Where(f => (f.Quarter == 0 || f.Quarter == sortQuarter.value + 1) && (string.IsNullOrEmpty(f.Subject) || string.Equals(f.Subject, sortSubject.options[sortSubject.value].text, StringComparison.OrdinalIgnoreCase))).ToList();
+        for (int i = 0; i < visibleFolders.Count; i++)
         {
-            var folder = folders[i];
+            var folder = visibleFolders[i];
             var row = Instantiate(template, content); row.name = "Folder_" + folder.Id; row.SetActive(true);
             var rect = (RectTransform)row.transform;
             rect.anchorMin = rect.anchorMax = new Vector2(0, 1);
@@ -341,22 +358,37 @@ public sealed class TeacherModuleScene : MonoBehaviour
         dropdown.AddOptions(labels); dropdown.SetValueWithoutNotify(0); dropdown.RefreshShownValue();
     }
 
+    void UpdateQuarterIndicator(TeacherModuleFolder folder)
+    {
+        var indicator = GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "QuarterIndicator");
+        if (indicator == null) return;
+        string[] names = { "1stQuarter", "2ndQuarter", "3rdQuarter" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            var icon = indicator.Find(names[i]);
+            if (icon != null) icon.gameObject.SetActive(folder != null && folder.Quarter == i + 1);
+        }
+    }
     void SetupFolder()
     {
         status = At<TMP_Text>("Title Of Folder");
+        UpdateQuarterIndicator(null);
         search = At<TMP_InputField>("InputField (TMP)");
         filter = At<TMP_Dropdown>("Dropdown"); SetGrades(filter, true);
         RestoreFilters();
-        editPopup = Obj("EditPopUp"); archivePopup = Obj("ArchivePopUp"); deletePopup = Obj("DeletePopUp");
-        editPopup.SetActive(false); archivePopup.SetActive(false); deletePopup.SetActive(false);
-        // The authored popup name currently includes a trailing space.
-        deleteFolderPopup = transform.Cast<Transform>()
-            .First(t => t.name.Trim() == "DeleteFolderPopUp").gameObject;
+        editPopup = Obj("EditPopUp"); archivePopup = Obj("ArchivePopUp");
+        editPopup.SetActive(false); archivePopup.SetActive(false);
+        deleteFolderPopup = Obj("DeleteFolderPopUp");
         deleteFolderPopup.SetActive(false);
-        Bind("Buttons/DeleteFolderBtn", () => { ClosePopups(); ShowPopup(deleteFolderPopup); });
-        Bind(deleteFolderPopup.transform.Find("CancelBtn").GetComponent<Button>(), ClosePopups);
-        Bind(deleteFolderPopup.transform.Find("CloseButton").GetComponent<Button>(), ClosePopups);
-        Bind(deleteFolderPopup.transform.Find("DeleteBtn").GetComponent<Button>(), () => Run(DeleteCurrentFolder));
+        Bind("Buttons/DeleteFolderBtn", () =>
+        {
+            if (string.IsNullOrEmpty(currentFolder)) return;
+            ClosePopups();
+            ShowPopup(deleteFolderPopup);
+        });
+        Bind("DeleteFolderPopUp/Closebtn", ClosePopups);
+        Bind("DeleteFolderPopUp/Cancelbtn", ClosePopups);
+        Bind("DeleteFolderPopUp/Yesbtn", () => Run(DeleteCurrentFolder));
         editTitle = At<TMP_InputField>("EditPopUp/ExistingModuleName"); editTitle.characterLimit = 100;
         editFolder = At<TMP_Dropdown>("EditPopUp/Folder Options ");
         editGrade = At<TMP_Dropdown>("EditPopUp/CurrentLevelPutted"); SetGrades(editGrade, false);
@@ -366,7 +398,7 @@ public sealed class TeacherModuleScene : MonoBehaviour
         Bind("Buttons/ArchivesBtn", () => Navigate("ArchiveScene"));
         Bind("EditPopUp/Button", ClosePopups); Bind("EditPopUp/CancelBtn", ClosePopups);
         Bind("ArchivePopUp/CloseBtn", ClosePopups); Bind("ArchivePopUp/CancelBtn", ClosePopups);
-        Bind("DeletePopUp/CloseButton", ClosePopups); Bind("DeletePopUp/CancelBtn", ClosePopups);
+
         Bind("EditPopUp/ReplaceFileBtn", () => Run(async () =>
         {
             string path = await picker.Pick(); lifetime.Token.ThrowIfCancellationRequested();
@@ -387,14 +419,6 @@ public sealed class TeacherModuleScene : MonoBehaviour
             ClosePopups(); RenderModules();
         }));
         Bind("ArchivePopUp/ArchiveBtn", () => Run(() => SetArchived(true)));
-        Bind("DeletePopUp/DeleteBtn", () => Run(async () =>
-        {
-            RequireSelectedFolder();
-            var deleted = selected;
-            await store.Delete(deleted, TeacherModuleStore.SelectedOwner); lifetime.Token.ThrowIfCancellationRequested();
-            modules.RemoveAll(m => m.Id == deleted.Id);
-            ClosePopups(); RenderModules();
-        }));
         search.onValueChanged.AddListener(_ => { if (!busy) RenderModules(); });
         filter.onValueChanged.AddListener(_ => { if (!busy) RenderModules(); });
         scroll = At<ScrollRect>("Scroll View"); content = At<RectTransform>("Scroll View/Viewport/Content");
@@ -410,7 +434,7 @@ public sealed class TeacherModuleScene : MonoBehaviour
         blockerRect.offsetMin = blockerRect.offsetMax = Vector2.zero;
         modalBlocker.GetComponent<Image>().color = Color.clear;
         modalBlocker.SetActive(false);
-        foreach (var popup in new[] { editPopup, deletePopup, archivePopup, deleteFolderPopup })
+        foreach (var popup in new[] { editPopup, archivePopup, deleteFolderPopup })
             foreach (var graphic in popup.GetComponentsInChildren<Graphic>(true))
                 graphic.raycastTarget = graphic.GetComponentInParent<Selectable>(true) != null;
         ConfigureScroll(At<RectTransform>("Scroll View/Viewport"));
@@ -422,6 +446,7 @@ public sealed class TeacherModuleScene : MonoBehaviour
         uploadPopup.SetActive(false);
         title = At<TMP_InputField>("UploadModulePopUp/NameOftheModule");
         title.characterLimit = 100;
+        linkModule = uploadPopup.GetComponentsInChildren<TMP_InputField>(true).FirstOrDefault(t => t.name == "LinkModule");
         grade = At<TMP_Dropdown>("UploadModulePopUp/GradeSelection");
         SetGrades(grade, false);
         progress = At<Slider>("UploadModulePopUp/UploadProgressBar");
@@ -437,15 +462,20 @@ public sealed class TeacherModuleScene : MonoBehaviour
             popupPercent.raycastTarget = false;
             popupPercent.text = "0%";
         }
-        popupStatus = uploadPopup.GetComponentsInChildren<TMP_Text>(true)
-            .First(t => t.text.Trim() == "Select Module");
-        popupStatus.enableAutoSizing = true;
-        popupStatus.fontSizeMax = popupStatus.fontSize;
-        popupStatus.fontSizeMin = 10;
+        uploadPrompt = "Select a PDF, image, or video up to 25 MB";
+        if (popupStatus != null)
+        {
+            if (!string.IsNullOrWhiteSpace(popupStatus.text))
+                uploadPrompt = popupStatus.text;
+            popupStatus.enableAutoSizing = true;
+            popupStatus.fontSizeMax = popupStatus.fontSize;
+            popupStatus.fontSizeMin = 10;
+        }
         Bind("Buttons/UploadModuleBtn", () =>
         {
             ClosePopups();
             title.SetTextWithoutNotify("");
+            if (linkModule != null) linkModule.SetTextWithoutNotify("");
             grade.SetValueWithoutNotify(0); grade.RefreshShownValue();
             progress.value = 0;
             if (popupPercent != null)
@@ -454,12 +484,12 @@ public sealed class TeacherModuleScene : MonoBehaviour
                 popupPercent.enabled = true;
                 popupPercent.text = "0%";
             }
-            // Keep the authored progress display visible even before selecting a PDF.
+            // Keep the progress display visible before a file is selected.
             progress.gameObject.SetActive(true);
             ShowPopup(uploadPopup);
             popupPercent.transform.SetAsLastSibling();
             popupPercent.ForceMeshUpdate();
-            Message("Select Module");
+            Message(uploadPrompt);
         });
         Bind("UploadModulePopUp/CloseBtn", ClosePopups);
         Bind("UploadModulePopUp/UploadBtn", () => Run(UploadIntoCurrentFolder));
@@ -478,10 +508,17 @@ public sealed class TeacherModuleScene : MonoBehaviour
             FolderId = destination.Id,
             Grade = grade.value + 1
         };
-        string path = await picker.Pick();
-        lifetime.Token.ThrowIfCancellationRequested();
-        if (string.IsNullOrEmpty(path)) { Message("Selection cancelled."); return; }
-        ModuleFile.Validate(path);
+        string path = null;
+        string link = linkModule == null ? "" : linkModule.text.Trim();
+        if (link.Length > 0)
+            module.LinkUrl = ModuleFile.ValidateLink(link);
+        else
+        {
+            path = await picker.Pick();
+            lifetime.Token.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(path)) { Message("Selection cancelled."); return; }
+            ModuleFile.Validate(path);
+        }
         progress.gameObject.SetActive(true); Progress(0);
         try
         {
@@ -495,9 +532,14 @@ public sealed class TeacherModuleScene : MonoBehaviour
             filter.SetValueWithoutNotify(0); filter.RefreshShownValue();
             RenderModules();
             title.SetTextWithoutNotify("");
+            if (linkModule != null) linkModule.SetTextWithoutNotify("");
             Message("Module uploaded successfully.");
         }
-        catch { progress.gameObject.SetActive(true); throw; }
+        catch
+        {
+            if (this != null) Progress(0);
+            throw;
+        }
     }
     async Task SetArchived(bool archived)
     {
@@ -514,15 +556,14 @@ public sealed class TeacherModuleScene : MonoBehaviour
 
     async Task DeleteCurrentFolder()
     {
-        if (store == null || string.IsNullOrEmpty(currentFolder) ||
-            string.IsNullOrEmpty(TeacherModuleStore.SelectedOwner))
-            throw new InvalidOperationException("Open a folder from Upload Modules before deleting it.");
+        ClosePopups();
+        RequireSelectedFolder();
         Message("Deleting folder...");
         await store.DeleteFolder(currentFolder, TeacherModuleStore.SelectedOwner);
         lifetime.Token.ThrowIfCancellationRequested();
         TeacherModuleStore.SelectedFolderId = null;
         TeacherModuleStore.SelectedOwner = null;
-        Navigate("UploadModuleScene");
+        SceneReturnHistory.GoBack("UploadModuleScene");
     }
 
     void SetupArchive()
@@ -533,22 +574,11 @@ public sealed class TeacherModuleScene : MonoBehaviour
         filter = At<TMP_Dropdown>("Dropdown"); SetGrades(filter, true);
         RestoreFilters();
         archivePopup = Obj("UndoConfirmationPopup");
-        deletePopup = Obj("DeleteConfirmationPopup ");
         ClosePopups();
         Bind("Buttons/Back", () => SceneReturnHistory.GoBack("FolderScene"));
         Bind("Buttons/Settings", () => Navigate("SettingsScene"));
         Bind("UndoConfirmationPopup/Cancel", ClosePopups);
-        Bind("DeleteConfirmationPopup /Cancel", ClosePopups);
         Bind("UndoConfirmationPopup/Undo", () => Run(() => SetArchived(false)));
-        // The authored delete-confirm button is named Undo in the hierarchy.
-        Bind("DeleteConfirmationPopup /Undo", () => Run(async () =>
-        {
-            RequireSelectedFolder();
-            var deleted = selected;
-            await store.Delete(deleted, TeacherModuleStore.SelectedOwner); lifetime.Token.ThrowIfCancellationRequested();
-            modules.RemoveAll(m => m.Id == deleted.Id);
-            ClosePopups(); RenderModules();
-        }));
         search.onValueChanged.AddListener(_ => { if (!busy) RenderModules(); });
         filter.onValueChanged.AddListener(_ => { if (!busy) RenderModules(); });
         scroll = At<ScrollRect>("Scroll View");
@@ -565,22 +595,21 @@ public sealed class TeacherModuleScene : MonoBehaviour
         rect.offsetMin = rect.offsetMax = Vector2.zero;
         modalBlocker.GetComponent<Image>().color = Color.clear;
         modalBlocker.SetActive(false);
-        foreach (var popup in new[] { archivePopup, deletePopup })
-            foreach (var graphic in popup.GetComponentsInChildren<Graphic>(true))
-                graphic.raycastTarget = graphic.GetComponentInParent<Selectable>(true) != null;
+        foreach (var graphic in archivePopup.GetComponentsInChildren<Graphic>(true))
+            graphic.raycastTarget = graphic.GetComponentInParent<Selectable>(true) != null;
     }
 
     static TeacherPdfModule Copy(TeacherPdfModule item) => new TeacherPdfModule
     {
         Id = item.Id, Title = item.Title, FolderId = item.FolderId, Grade = item.Grade,
-        FileName = item.FileName, StoragePath = item.StoragePath, Archived = item.Archived, Revision = item.Revision
+        FileName = item.FileName, StoragePath = item.StoragePath, LinkUrl = item.LinkUrl, Archived = item.Archived, Revision = item.Revision
     };
     void ClosePopups()
     {
         if (editPopup != null) editPopup.SetActive(false);
         if (archivePopup != null) archivePopup.SetActive(false);
-        if (deletePopup != null) deletePopup.SetActive(false);
         if (deleteFolderPopup != null) deleteFolderPopup.SetActive(false);
+
         if (uploadPopup != null) uploadPopup.SetActive(false);
         replacement = null;
         if (modalBlocker != null) modalBlocker.SetActive(false);
@@ -623,10 +652,6 @@ public sealed class TeacherModuleScene : MonoBehaviour
                 Bind(row.transform.Find("Button").GetComponent<Button>(), () => { ClosePopups(); selected = item; ShowPopup(archivePopup); });
             else
                 Bind(row.transform.Find("EditBtn").GetComponent<Button>(), () => OpenEdit(item));
-            Bind(row.transform.Find(archiveScene ? "Button (1)" : "Deletebtn").GetComponent<Button>(), () =>
-            {
-                ClosePopups(); selected = item; ShowPopup(deletePopup);
-            });
             if (!archiveScene)
                 Bind(row.transform.Find("Archivebtn").GetComponent<Button>(), () => { ClosePopups(); selected = item; ShowPopup(archivePopup); });
             row.SetActive(true); generated.Add(row);

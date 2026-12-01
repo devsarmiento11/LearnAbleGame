@@ -694,7 +694,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: baa6086297bfa3644a7c5a5f381c0d06, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::UnlockLevelManager
-  activityId: ' English_ConnectingVerticalDots'
+  activityId: English_ConnectingVerticalDots
   confirmationPopup: {fileID: 1045761655}
   levelButtons:
   - levelNumber: 1
